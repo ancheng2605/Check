@@ -130,7 +130,7 @@ details summary{font-weight:700;font-size:16px;cursor:pointer;padding:2px 0}
 
     <div class="card">
       <label for="empName">員工姓名</label>
-      <input id="empName" placeholder="請輸入姓名" autocomplete="name" maxlength="20">
+      <select id="empName"></select>
       <div style="height:12px"></div>
       <label for="empNote">備註（選填，例如：請假／外勤）</label>
       <input id="empNote" placeholder="沒有可留白" maxlength="60">
@@ -176,6 +176,18 @@ details summary{font-weight:700;font-size:16px;cursor:pointer;padding:2px 0}
     </div>
 
     <div class="card">
+      <details id="empBox">
+        <summary>員工名單管理</summary>
+        <div id="empList" style="margin-top:10px"></div>
+        <div class="grid2" style="margin-top:12px;grid-template-columns:1fr auto">
+          <input id="empAddInput" placeholder="輸入新員工姓名" maxlength="20">
+          <button class="btn-small" id="empAddBtn" style="padding:0 18px">新增</button>
+        </div>
+        <div class="muted" style="margin-top:8px">名單存在各自的手機裡；刪除員工不會刪除已打的卡。</div>
+      </details>
+    </div>
+
+    <div class="card">
       <details id="setBox">
         <summary>薪資與系統設定</summary>
         <div class="grid3 grid-set" style="margin-top:14px">
@@ -201,7 +213,7 @@ details summary{font-weight:700;font-size:16px;cursor:pointer;padding:2px 0}
 <div class="modal hidden" id="pwModal">
   <div class="box">
     <h3>管理員登入</h3>
-    <input type="password" id="pwInput" inputmode="numeric" placeholder="請輸入密碼" autocomplete="current-password">
+    <input type="password" id="pwInput" placeholder="請輸入密碼" autocomplete="off" autocapitalize="off" autocorrect="off">
     <div class="err-text" id="pwErr"></div>
     <div class="row">
       <button id="pwCancel">取消</button>
@@ -261,12 +273,38 @@ function tickClock(){
   $('clockD').textContent = n.getFullYear()+' 年 '+(n.getMonth()+1)+' 月 '+n.getDate()+' 日（週'+WD[n.getDay()]+'）';
 }
 
+/* ====== 員工名單 ====== */
+function getEmps(){
+  try{ var a = JSON.parse(lsGet('pw_emps','null')); if(Array.isArray(a)) return a; }catch(e){}
+  return ['萬宜忠'];
+}
+function setEmps(a){ lsSet('pw_emps', JSON.stringify(a)); }
+function addEmp(n){
+  var a = getEmps();
+  if(a.indexOf(n)<0){ a.push(n); setEmps(a); }
+}
+function fillEmpSelect(sel){
+  var a = getEmps(), s = $('empName');
+  var h = a.length ? '' : '<option value="">（請先新增員工）</option>';
+  h += a.map(function(n){ return '<option value="'+esc(n)+'">'+esc(n)+'</option>'; }).join('');
+  h += '<option value="__new__">＋ 新增員工…</option>';
+  s.innerHTML = h;
+  s.value = (sel && a.indexOf(sel)>=0) ? sel : (a[0] || '');
+  renderToday();
+}
+function renderEmpMgr(){
+  var a = getEmps();
+  $('empList').innerHTML = a.length ? a.map(function(n){
+    return '<div class="log"><span>'+esc(n)+'</span><button class="btn-small" data-del="'+esc(n)+'" style="color:var(--danger)">刪除</button></div>';
+  }).join('') : '<div class="empty">目前沒有員工</div>';
+}
+
 /* ====== 員工打卡 ====== */
 function logKey(name, date){ return 'pw_log_'+name+'_'+date; }
 function renderToday(){
   var name = $('empName').value.trim();
   var box = $('todayLog');
-  if(!name){ box.innerHTML = '<div class="empty">輸入姓名後顯示今日紀錄</div>'; return; }
+  if(!name || name==='__new__'){ box.innerHTML = '<div class="empty">選擇員工後顯示今日紀錄</div>'; return; }
   var list = [];
   try{ list = JSON.parse(lsGet(logKey(name, ymd(new Date())),'[]')); }catch(e){}
   if(!list.length){ box.innerHTML = '<div class="empty">今天還沒有打卡紀錄</div>'; return; }
@@ -288,7 +326,7 @@ function getPos(){
 async function punch(type){
   if(busy) return;
   var name = $('empName').value.trim();
-  if(!name){ toast('請先輸入員工姓名', true); $('empName').focus(); return; }
+  if(!name || name==='__new__'){ toast('請先選擇員工', true); $('empName').focus(); return; }
   lsSet('pw_name', name);
   var today = ymd(new Date());
   var list = []; try{ list = JSON.parse(lsGet(logKey(name,today),'[]')); }catch(e){}
@@ -334,11 +372,13 @@ function showAdmin(){
   $('viewEmp').classList.add('hidden'); $('viewAdmin').classList.remove('hidden');
   $('btnMode').textContent = '返回打卡'; $('title').textContent = '管理員專區';
   fillSettings();
+  renderEmpMgr();
   loadRecords();
 }
 function openPw(){ $('pwInput').value=''; $('pwErr').textContent=''; $('pwModal').classList.remove('hidden'); setTimeout(function(){$('pwInput').focus();},50); }
 function checkPw(){
-  if($('pwInput').value === getPw()){ $('pwModal').classList.add('hidden'); showAdmin(); }
+  var typed = $('pwInput').value.normalize('NFKC').trim();
+  if(typed === getPw().normalize('NFKC').trim()){ $('pwModal').classList.add('hidden'); showAdmin(); }
   else { $('pwErr').textContent = '密碼錯誤'; $('pwInput').value=''; }
 }
 
@@ -534,12 +574,35 @@ function printReport(){
 
 /* ====== 初始化 ====== */
 function init(){
-  $('empName').value = lsGet('pw_name','');
+  fillEmpSelect(lsGet('pw_name',''));
   $('fMonth').value = ymd(new Date()).slice(0,7);
   tickClock(); setInterval(tickClock, 1000);
   renderToday();
-  $('empName').addEventListener('input', renderToday);
-  $('empName').addEventListener('change', function(){ lsSet('pw_name', $('empName').value.trim()); renderToday(); });
+  $('empName').addEventListener('change', function(){
+    var v = this.value;
+    if(v === '__new__'){
+      var n = (prompt('請輸入新員工姓名') || '').trim();
+      if(n){ addEmp(n); lsSet('pw_name', n); fillEmpSelect(n); renderEmpMgr(); }
+      else fillEmpSelect(lsGet('pw_name',''));
+      return;
+    }
+    lsSet('pw_name', v); renderToday();
+  });
+  function addFromMgr(){
+    var n = $('empAddInput').value.trim();
+    if(!n) return;
+    addEmp(n); $('empAddInput').value = '';
+    fillEmpSelect(lsGet('pw_name','')); renderEmpMgr(); toast('已新增 '+n);
+  }
+  $('empAddBtn').addEventListener('click', addFromMgr);
+  $('empAddInput').addEventListener('keydown', function(e){ if(e.key==='Enter') addFromMgr(); });
+  $('empList').addEventListener('click', function(e){
+    var n = e.target.getAttribute && e.target.getAttribute('data-del');
+    if(!n) return;
+    if(!confirm('確定刪除「'+n+'」？\n（已打的卡不會被刪除）')) return;
+    setEmps(getEmps().filter(function(x){ return x!==n; }));
+    fillEmpSelect(lsGet('pw_name','')); renderEmpMgr();
+  });
   $('btnIn').addEventListener('click', function(){ punch('上班'); });
   $('btnOut').addEventListener('click', function(){ punch('下班'); });
   $('btnMode').addEventListener('click', function(){ adminOn ? showEmp() : openPw(); });
