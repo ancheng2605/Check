@@ -47,6 +47,8 @@ input:focus,select:focus{border-color:var(--primary)}
 .punch button:active{transform:scale(.96)}
 .punch button small{display:block;font-size:13px;font-weight:500;opacity:.9;margin-top:6px}
 .b-in{background:var(--in)} .b-out{background:var(--out)}
+.b-leave{width:100%;margin-top:12px;border:none;border-radius:18px;padding:16px;font-size:18px;font-weight:700;color:#fff;background:#7c3aed}
+.tag.leave{background:#7c3aed}
 button:disabled{opacity:.55}
 .status h3{margin:0 0 10px;font-size:16px}
 .log{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line);font-size:15px}
@@ -138,6 +140,7 @@ details summary{font-weight:700;font-size:16px;cursor:pointer;padding:2px 0}
         <button class="b-in" id="btnIn">上班打卡<small>Clock In</small></button>
         <button class="b-out" id="btnOut">下班打卡<small>Clock Out</small></button>
       </div>
+      <button class="b-leave" id="btnLeave">今天請假</button>
     </div>
 
     <div class="card status">
@@ -264,7 +267,7 @@ function setBusy(on, text){
   busy = on;
   $('overlay').classList.toggle('hidden', !on);
   if(text) $('ovText').textContent = text;
-  $('btnIn').disabled = on; $('btnOut').disabled = on;
+  $('btnIn').disabled = on; $('btnOut').disabled = on; $('btnLeave').disabled = on;
 }
 var WD = ['日','一','二','三','四','五','六'];
 function tickClock(){
@@ -309,7 +312,7 @@ function renderToday(){
   try{ list = JSON.parse(lsGet(logKey(name, ymd(new Date())),'[]')); }catch(e){}
   if(!list.length){ box.innerHTML = '<div class="empty">今天還沒有打卡紀錄</div>'; return; }
   box.innerHTML = list.map(function(r){
-    return '<div class="log"><span><span class="tag '+(r.type==='上班'?'in':'out')+'">'+esc(r.type)+'</span> &nbsp;'+esc(r.time)+
+    return '<div class="log"><span><span class="tag '+(r.type==='上班'?'in':(r.type==='請假'?'leave':'out'))+'">'+esc(r.type)+'</span> &nbsp;'+esc(r.time)+
       (r.note?' <span class="muted">'+esc(r.note)+'</span>':'')+'</span><span class="muted">'+esc(r.gps)+'</span></div>';
   }).join('');
 }
@@ -332,10 +335,12 @@ async function punch(type){
   var list = []; try{ list = JSON.parse(lsGet(logKey(name,today),'[]')); }catch(e){}
   if(list.some(function(r){return r.type===type;}) && !confirm('今天已經打過「'+type+'」，確定要再打一次嗎？')) return;
 
-  setBusy(true, '正在取得定位…');
+  var isLeave = (type === '請假');
+  if(isLeave && !list.some(function(r){return r.type==='請假';}) && !confirm('確定登記今天請假嗎？')) return;
+  setBusy(true, isLeave ? '正在登記請假…' : '正在取得定位…');
   try{
-    var pos = await getPos();
-    $('ovText').textContent = '正在送出打卡，請稍候…';
+    var pos = isLeave ? null : await getPos();
+    $('ovText').textContent = isLeave ? '正在送出請假，請稍候…' : '正在送出打卡，請稍候…';
     var now = new Date();
     var payload = {
       action:'punch', name:name, type:type, note:$('empNote').value.trim(),
@@ -348,11 +353,11 @@ async function punch(type){
       await fetch(API_URL, { method:'POST', mode:'no-cors', headers:{'Content-Type':'text/plain;charset=utf-8'},
         body: JSON.stringify(payload), signal: ctrl.signal });
     } finally { clearTimeout(to); }
-    list.push({type:type, time:payload.time.slice(0,5), note:payload.note, gps: pos?'📍 已定位':'未提供定位'});
+    list.push({type:type, time:payload.time.slice(0,5), note:payload.note, gps: isLeave ? '' : (pos?'📍 已定位':'未提供定位')});
     lsSet(logKey(name,today), JSON.stringify(list));
     $('empNote').value = '';
     renderToday();
-    toast(type+'打卡完成 '+payload.time.slice(0,5)+(pos?'':'（未提供定位）'));
+    toast(isLeave ? '已登記今天請假' : type+'打卡完成 '+payload.time.slice(0,5)+(pos?'':'（未提供定位）'));
     if(navigator.vibrate) navigator.vibrate(60);
   }catch(err){
     toast('打卡失敗，請確認網路後重試', true);
@@ -430,7 +435,7 @@ async function loadRecords(){
     try{ data = JSON.parse(text); }catch(e){ throw new Error('回傳內容不是 JSON，請確認 Web App 已部署為「任何人可存取」'); }
     if(data && data.ok===false) throw new Error(data.error || '後端拒絕存取');
     var arr = Array.isArray(data) ? data : (data.records || data.data || data.rows || []);
-    records = arr.map(normalize).filter(function(r){ return r.name && r.date && r.time && (r.type==='上班'||r.type==='下班'); });
+    records = arr.map(normalize).filter(function(r){ return r.name && r.date && r.time && (r.type==='上班'||r.type==='下班'||r.type==='請假'); });
     $('loadInfo').textContent = '已讀取 '+records.length+' 筆打卡紀錄（'+hms(new Date())+'）';
     refreshNames(); render();
   }catch(err){
@@ -451,8 +456,9 @@ function buildDays(month, nameFilter){
     if(r.date.slice(0,7)!==month) return;
     if(nameFilter && r.name!==nameFilter) return;
     var k = r.name+'|'+r.date;
-    (map[k] = map[k] || {name:r.name, date:r.date, ins:[], outs:[], notes:[]});
-    (r.type==='上班'?map[k].ins:map[k].outs).push(r);
+    (map[k] = map[k] || {name:r.name, date:r.date, ins:[], outs:[], notes:[], leave:false});
+    if(r.type==='請假') map[k].leave = true;
+    else (r.type==='上班'?map[k].ins:map[k].outs).push(r);
     if(r.note && map[k].notes.indexOf(r.note)<0) map[k].notes.push(r.note);
   });
   var days = Object.keys(map).map(function(k){
@@ -479,11 +485,14 @@ function buildDays(month, nameFilter){
 function summarize(days){
   var m = {};
   days.forEach(function(d){
-    var s = (m[d.name] = m[d.name] || {name:d.name, days:0, net:0, ot:0, pay:0, bad:0});
-    if(d.ok){ s.days++; s.net+=d.net; s.ot+=d.ot; s.pay+=d.pay; } else s.bad++;
+    var s = (m[d.name] = m[d.name] || {name:d.name, days:0, net:0, ot:0, pay:0, bad:0, leave:0});
+    if(d.leave) s.leave++;
+    if(d.ok){ s.days++; s.net+=d.net; s.ot+=d.ot; s.pay+=d.pay; } else if(!d.leave) s.bad++;
   });
   return Object.keys(m).sort().map(function(k){ return m[k]; });
 }
+function miss(d){ return d.leave ? '<span class="muted">請假</span>' : '<span class="warn">未打</span>'; }
+function noteTxt(d){ return (d.leave && d.ok ? ['請假'] : []).concat(d.notes).join('；'); }
 function mapLink(r){
   if(r && isFinite(r.lat) && isFinite(r.lng)) return '<a href="https://www.google.com/maps?q='+r.lat+','+r.lng+'" target="_blank" rel="noopener">📍地圖</a>';
   return '<span class="muted">未提供定位</span>';
@@ -506,18 +515,18 @@ function render(){
     '<div class="stat"><span>加班時數</span><b>'+fmtH(tOt)+'</b></div>'+
     '<div class="stat"><span>預估薪資</span><b>$'+money(tPay)+'</b></div>';
   $('sumTable').innerHTML = sums.length ?
-    '<tr><th>員工</th><th class="num">出勤天數</th><th class="num">總工時</th><th class="num">加班</th><th class="num">預估薪資</th><th class="num">缺打卡</th></tr>'+
-    sums.map(function(s){ return '<tr><td>'+esc(s.name)+'</td><td class="num">'+s.days+'</td><td class="num">'+fmtH(s.net)+'</td><td class="num">'+fmtH(s.ot)+'</td><td class="num">$'+money(s.pay)+'</td><td class="num '+(s.bad?'warn':'')+'">'+s.bad+'</td></tr>'; }).join('')
+    '<tr><th>員工</th><th class="num">出勤天數</th><th class="num">總工時</th><th class="num">加班</th><th class="num">預估薪資</th><th class="num">請假</th><th class="num">缺打卡</th></tr>'+
+    sums.map(function(s){ return '<tr><td>'+esc(s.name)+'</td><td class="num">'+s.days+'</td><td class="num">'+fmtH(s.net)+'</td><td class="num">'+fmtH(s.ot)+'</td><td class="num">$'+money(s.pay)+'</td><td class="num">'+s.leave+'</td><td class="num '+(s.bad?'warn':'')+'">'+s.bad+'</td></tr>'; }).join('')
     : '<tr><td class="empty">本月沒有資料</td></tr>';
   $('detailTable').innerHTML = days.length ?
     '<tr><th>日期</th><th>員工</th><th>上班</th><th>下班</th><th class="num">工時</th><th class="num">加班</th><th class="num">薪資</th><th>上班定位</th><th>下班定位</th><th>備註</th></tr>'+
     days.map(function(d){
       return '<tr><td>'+d.date.slice(5)+'（'+WD[new Date(d.date+'T00:00:00').getDay()]+'）</td><td>'+esc(d.name)+'</td>'+
-        '<td>'+(d.inR?d.inR.time.slice(0,5):'<span class="warn">未打</span>')+'</td>'+
-        '<td>'+(d.outR?d.outR.time.slice(0,5):'<span class="warn">未打</span>')+'</td>'+
+        '<td>'+(d.inR?d.inR.time.slice(0,5):miss(d))+'</td>'+
+        '<td>'+(d.outR?d.outR.time.slice(0,5):miss(d))+'</td>'+
         '<td class="num">'+(d.ok?fmtH(d.net):'-')+'</td><td class="num">'+(d.ok&&d.ot>0?fmtH(d.ot):'-')+'</td>'+
         '<td class="num">'+(d.ok?'$'+money(d.pay):'-')+'</td>'+
-        '<td>'+mapLink(d.inR)+'</td><td>'+mapLink(d.outR)+'</td><td>'+esc(d.notes.join('；'))+'</td></tr>';
+        '<td>'+mapLink(d.inR)+'</td><td>'+mapLink(d.outR)+'</td><td>'+esc(noteTxt(d))+'</td></tr>';
     }).join('')
     : '<tr><td class="empty">本月沒有資料</td></tr>';
 }
@@ -558,12 +567,12 @@ function printReport(){
       '<table><tr><th>日期</th><th>上班</th><th>下班</th><th>午休扣除</th><th>工時</th><th>加班</th><th>薪資</th><th>備註</th></tr>'+
       mine.map(function(d){
         return '<tr><td>'+d.date.slice(5)+'（'+WD[new Date(d.date+'T00:00:00').getDay()]+'）</td>'+
-          '<td>'+(d.inR?d.inR.time.slice(0,5):'未打')+'</td><td>'+(d.outR?d.outR.time.slice(0,5):'未打')+'</td>'+
+          '<td>'+(d.inR?d.inR.time.slice(0,5):(d.leave?'請假':'未打'))+'</td><td>'+(d.outR?d.outR.time.slice(0,5):(d.leave?'請假':'未打'))+'</td>'+
           '<td class="num">'+(d.ok?fmtH(d.lunch):'-')+'</td><td class="num">'+(d.ok?fmtH(d.net):'-')+'</td>'+
           '<td class="num">'+(d.ok&&d.ot>0?fmtH(d.ot):'-')+'</td><td class="num">'+(d.ok?money(d.pay):'-')+'</td>'+
-          '<td>'+esc(d.notes.join('；'))+'</td></tr>';
+          '<td>'+esc(noteTxt(d))+'</td></tr>';
       }).join('')+'</table>'+
-      '<div class="sum">出勤 '+s.days+' 天　總工時 '+fmtH(s.net)+' 小時（含加班 '+fmtH(s.ot)+' 小時）<br>'+
+      '<div class="sum">出勤 '+s.days+' 天　請假 '+s.leave+' 天　總工時 '+fmtH(s.net)+' 小時（含加班 '+fmtH(s.ot)+' 小時）<br>'+
       '計算基準：時薪 '+cfg.rate+' 元／標準工時 '+cfg.std+' 小時／滿 '+cfg.lunchTh+' 小時扣午休 '+cfg.lunchMin+' 分鐘／加班前 '+cfg.ot1H+' 小時 ×'+cfg.ot1+'、之後 ×'+cfg.ot2+'<br>'+
       '<b>預估薪資合計：NT$ '+money(s.pay)+'</b>'+(s.bad?'<br>※ 另有 '+s.bad+' 天缺上班或下班打卡，未列入計算。':'')+'</div>'+
       '<div class="sig"><div>員工簽名</div><div>主管簽名</div></div></div>';
@@ -605,6 +614,7 @@ function init(){
   });
   $('btnIn').addEventListener('click', function(){ punch('上班'); });
   $('btnOut').addEventListener('click', function(){ punch('下班'); });
+  $('btnLeave').addEventListener('click', function(){ punch('請假'); });
   $('btnMode').addEventListener('click', function(){ adminOn ? showEmp() : openPw(); });
   $('pwOk').addEventListener('click', checkPw);
   $('pwInput').addEventListener('keydown', function(e){ if(e.key==='Enter') checkPw(); });
