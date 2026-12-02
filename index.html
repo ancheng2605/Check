@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>上下班打卡</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="打卡">
+<meta name="theme-color" content="#f2f4f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+<meta name="format-detection" content="telephone=no">
+<style>
+:root{
+  --bg:#f2f4f8; --card:#ffffff; --text:#1c1f26; --sub:#6b7280; --line:#e3e6ec;
+  --primary:#2563eb; --in:#16a34a; --out:#ea580c; --danger:#dc2626; --input:#f7f8fb;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#0f1115; --card:#1a1d24; --text:#eef0f4; --sub:#9aa3b2; --line:#2b303a;
+    --primary:#4f8bff; --in:#22c55e; --out:#fb923c; --danger:#f87171; --input:#12151a; }
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;
+  -webkit-text-size-adjust:100%}
+body{min-height:100vh;padding-bottom:env(safe-area-inset-bottom)}
+header{position:sticky;top:0;z-index:10;display:flex;align-items:center;justify-content:space-between;
+  padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0}
+.btn-small{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:999px;
+  padding:8px 14px;font-size:14px;font-weight:600}
+main{max-width:980px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px}
+label{display:block;font-size:13px;color:var(--sub);margin-bottom:6px}
+input,select{width:100%;font-size:17px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);
+  background:var(--input);color:var(--text);outline:none;-webkit-appearance:none;appearance:none}
+input:focus,select:focus{border-color:var(--primary)}
+.clock{text-align:center;padding:8px 0 4px}
+.clock .t{font-size:46px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:1px}
+.clock .d{color:var(--sub);font-size:15px;margin-top:2px}
+.punch{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.punch button{border:none;border-radius:22px;padding:34px 8px;font-size:24px;font-weight:800;color:#fff;
+  box-shadow:0 6px 18px rgba(0,0,0,.18);transition:transform .08s}
+.punch button:active{transform:scale(.96)}
+.punch button small{display:block;font-size:13px;font-weight:500;opacity:.9;margin-top:6px}
+.b-in{background:var(--in)} .b-out{background:var(--out)}
+button:disabled{opacity:.55}
+.status h3{margin:0 0 10px;font-size:16px}
+.log{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line);font-size:15px}
+.log:first-of-type{border-top:none}
+.tag{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:700;color:#fff}
+.tag.in{background:var(--in)} .tag.out{background:var(--out)}
+.muted{color:var(--sub);font-size:13px}
+.empty{color:var(--sub);text-align:center;padding:10px}
+.hidden{display:none!important}
+/* overlay */
+#overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:100;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:16px;color:#fff;font-size:17px;font-weight:600;backdrop-filter:blur(3px)}
+.spin{width:54px;height:54px;border-radius:50%;border:5px solid rgba(255,255,255,.3);border-top-color:#fff;animation:sp 0.9s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+#toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 28px);transform:translateX(-50%);z-index:120;
+  background:#111;color:#fff;padding:12px 18px;border-radius:14px;font-size:15px;max-width:88vw;text-align:center;
+  box-shadow:0 8px 24px rgba(0,0,0,.35)}
+#toast.err{background:var(--danger)}
+/* modal */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:90;display:flex;align-items:center;justify-content:center;padding:20px}
+.modal .box{background:var(--card);border-radius:20px;padding:20px;width:100%;max-width:340px}
+.modal h3{margin:0 0 14px}
+.row{display:flex;gap:10px;margin-top:14px}
+.row button{flex:1;padding:13px;border-radius:12px;border:1px solid var(--line);background:var(--input);color:var(--text);font-size:16px;font-weight:600}
+.row button.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.err-text{color:var(--danger);font-size:14px;margin-top:8px;min-height:18px}
+/* admin */
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+@media (min-width:700px){ .grid-set{grid-template-columns:repeat(4,1fr)!important} }
+.stat{background:var(--input);border-radius:14px;padding:12px;text-align:center}
+.stat b{display:block;font-size:20px;margin-top:4px}
+.stat span{font-size:12px;color:var(--sub)}
+.tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{width:100%;border-collapse:collapse;font-size:14px;white-space:nowrap}
+th,td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--sub);font-weight:600;font-size:13px}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+a{color:var(--primary);text-decoration:none}
+.warn{color:var(--out)}
+details summary{font-weight:700;font-size:16px;cursor:pointer;padding:2px 0}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.actions button{flex:1;min-width:130px;padding:13px;border-radius:12px;border:1px solid var(--line);
+  background:var(--input);color:var(--text);font-size:15px;font-weight:700}
+.actions button.primary{background:var(--primary);color:#fff;border-color:var(--primary)}
+/* print */
+#printArea{display:none}
+@page{size:A4;margin:12mm}
+@media print{
+  body > *:not(#printArea){display:none!important}
+  html,body{background:#fff!important}
+  #printArea{display:block!important;color:#000;background:#fff;font-size:11pt}
+  #printArea .sheet{page-break-after:always}
+  #printArea .sheet:last-child{page-break-after:auto}
+  #printArea h2{margin:0 0 4px;font-size:18pt}
+  #printArea .meta{margin-bottom:8px;font-size:10.5pt;color:#333}
+  #printArea table{width:100%;border-collapse:collapse;font-size:9.5pt;white-space:normal}
+  #printArea th,#printArea td{border:1px solid #444;padding:4px 5px;color:#000}
+  #printArea th{background:#eee;text-align:center}
+  #printArea td.num{text-align:right}
+  #printArea .sum{margin-top:10px;font-size:11pt;line-height:1.7}
+  #printArea .sig{margin-top:30px;display:flex;justify-content:space-between;font-size:11pt}
+  #printArea .sig div{width:44%;border-top:1px solid #000;padding-top:4px;text-align:center}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <h1 id="title">上下班打卡</h1>
+  <button class="btn-small" id="btnMode">管理員</button>
+</header>
+
+<main>
+  <!-- 員工打卡頁 -->
+  <section id="viewEmp">
+    <div class="card clock">
+      <div class="t" id="clockT">--:--:--</div>
+      <div class="d" id="clockD"></div>
+    </div>
+
+    <div class="card">
+      <label for="empName">員工姓名</label>
+      <input id="empName" placeholder="請輸入姓名" autocomplete="name" maxlength="20">
+      <div style="height:12px"></div>
+      <label for="empNote">備註（選填，例如：請假／外勤）</label>
+      <input id="empNote" placeholder="沒有可留白" maxlength="60">
+      <div class="punch">
+        <button class="b-in" id="btnIn">上班打卡<small>Clock In</small></button>
+        <button class="b-out" id="btnOut">下班打卡<small>Clock Out</small></button>
+      </div>
+    </div>
+
+    <div class="card status">
+      <h3>今日打卡狀態</h3>
+      <div id="todayLog"></div>
+      <div class="muted" style="margin-top:8px">打卡時會自動取得 GPS 定位；若未允許定位，仍可打卡並記為「未提供定位」。</div>
+    </div>
+  </section>
+
+  <!-- 管理員頁 -->
+  <section id="viewAdmin" class="hidden">
+    <div class="card">
+      <div class="grid2">
+        <div><label for="fMonth">月份</label><input type="month" id="fMonth"></div>
+        <div><label for="fName">員工</label><select id="fName"><option value="">全部</option></select></div>
+      </div>
+      <div class="actions">
+        <button id="btnReload">重新讀取資料</button>
+        <button class="primary" id="btnPrint">列印當月考勤薪資單</button>
+      </div>
+      <div class="muted" id="loadInfo" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <div class="grid3" id="stats"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 10px;font-size:16px">薪資彙總</h3>
+      <div class="tablewrap"><table id="sumTable"></table></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 10px;font-size:16px">每日明細</h3>
+      <div class="tablewrap"><table id="detailTable"></table></div>
+    </div>
+
+    <div class="card">
+      <details id="setBox">
+        <summary>薪資與系統設定</summary>
+        <div class="grid3 grid-set" style="margin-top:14px">
+          <div><label>時薪（元）</label><input type="number" inputmode="decimal" id="sRate"></div>
+          <div><label>每日標準工時（小時）</label><input type="number" inputmode="decimal" id="sStd"></div>
+          <div><label>滿幾小時扣午休</label><input type="number" inputmode="decimal" id="sLunchTh"></div>
+          <div><label>午休扣除（分鐘）</label><input type="number" inputmode="numeric" id="sLunchMin"></div>
+          <div><label>加班第一段倍率</label><input type="number" inputmode="decimal" step="0.01" id="sOt1"></div>
+          <div><label>第一段時數（小時）</label><input type="number" inputmode="decimal" id="sOt1H"></div>
+          <div><label>加班第二段倍率</label><input type="number" inputmode="decimal" step="0.01" id="sOt2"></div>
+          <div><label>報表抬頭（公司名稱）</label><input id="sCompany"></div>
+          <div><label>新管理員密碼</label><input type="password" id="sPw" placeholder="不改請留白" autocomplete="new-password"></div>
+          <div><label>後端金鑰（選填）</label><input id="sKey" placeholder="需與 Apps Script 一致"></div>
+        </div>
+        <div class="actions"><button class="primary" id="btnSaveSet">儲存設定</button></div>
+        <div class="muted" style="margin-top:8px">設定與密碼只存在這支手機的瀏覽器中。管理員密碼屬於前端防護，無法取代後端金鑰。</div>
+      </details>
+    </div>
+  </section>
+</main>
+
+<!-- 密碼視窗 -->
+<div class="modal hidden" id="pwModal">
+  <div class="box">
+    <h3>管理員登入</h3>
+    <input type="password" id="pwInput" inputmode="numeric" placeholder="請輸入密碼" autocomplete="current-password">
+    <div class="err-text" id="pwErr"></div>
+    <div class="row">
+      <button id="pwCancel">取消</button>
+      <button class="primary" id="pwOk">進入</button>
+    </div>
+  </div>
+</div>
+
+<div id="overlay" class="hidden"><div class="spin"></div><div id="ovText">處理中…</div></div>
+<div id="toast" class="hidden"></div>
+
+<div id="printArea"></div>
+
+<script>
+(function(){
+'use strict';
+
+/* ====== 設定 ====== */
+var API_URL = 'https://script.google.com/macros/s/AKfycbxVwHIEp94gpQnbJ0ftqbQ1O6zqQGF0PBWffpfmMZYiQbGxMl05w0MpZl4Cz251v7b9/exec';
+var DEFAULTS = { rate:200, std:8, lunchTh:8, lunchMin:60, ot1:1.34, ot1H:2, ot2:1.67, company:'', key:'' };
+
+var $ = function(id){ return document.getElementById(id); };
+var busy = false;
+var records = [];      // 正規化後的原始紀錄
+var adminOn = false;
+
+function lsGet(k, d){ try{ var v = localStorage.getItem(k); return v===null? d : v; }catch(e){ return d; } }
+function lsSet(k, v){ try{ localStorage.setItem(k, v); }catch(e){} }
+
+function getCfg(){
+  var c = {};
+  try{ c = JSON.parse(lsGet('pw_cfg','{}')) || {}; }catch(e){}
+  var o = {}; for(var k in DEFAULTS){ o[k] = (c[k]===undefined? DEFAULTS[k] : c[k]); }
+  return o;
+}
+function getPw(){ return lsGet('pw_adminpw','1234'); }
+
+/* ====== 工具 ====== */
+function pad(n){ return (n<10?'0':'')+n; }
+function ymd(d){ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+function hms(d){ return pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds()); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function toast(msg, isErr){
+  var t = $('toast'); t.textContent = msg; t.className = isErr?'err':''; 
+  clearTimeout(toast._t); toast._t = setTimeout(function(){ t.className='hidden'; }, 3200);
+}
+function setBusy(on, text){
+  busy = on;
+  $('overlay').classList.toggle('hidden', !on);
+  if(text) $('ovText').textContent = text;
+  $('btnIn').disabled = on; $('btnOut').disabled = on;
+}
+var WD = ['日','一','二','三','四','五','六'];
+function tickClock(){
+  var n = new Date();
+  $('clockT').textContent = hms(n);
+  $('clockD').textContent = n.getFullYear()+' 年 '+(n.getMonth()+1)+' 月 '+n.getDate()+' 日（週'+WD[n.getDay()]+'）';
+}
+
+/* ====== 員工打卡 ====== */
+function logKey(name, date){ return 'pw_log_'+name+'_'+date; }
+function renderToday(){
+  var name = $('empName').value.trim();
+  var box = $('todayLog');
+  if(!name){ box.innerHTML = '<div class="empty">輸入姓名後顯示今日紀錄</div>'; return; }
+  var list = [];
+  try{ list = JSON.parse(lsGet(logKey(name, ymd(new Date())),'[]')); }catch(e){}
+  if(!list.length){ box.innerHTML = '<div class="empty">今天還沒有打卡紀錄</div>'; return; }
+  box.innerHTML = list.map(function(r){
+    return '<div class="log"><span><span class="tag '+(r.type==='上班'?'in':'out')+'">'+esc(r.type)+'</span> &nbsp;'+esc(r.time)+
+      (r.note?' <span class="muted">'+esc(r.note)+'</span>':'')+'</span><span class="muted">'+esc(r.gps)+'</span></div>';
+  }).join('');
+}
+function getPos(){
+  return new Promise(function(resolve){
+    if(!navigator.geolocation){ resolve(null); return; }
+    navigator.geolocation.getCurrentPosition(
+      function(p){ resolve({lat:p.coords.latitude, lng:p.coords.longitude, acc:Math.round(p.coords.accuracy)}); },
+      function(){ resolve(null); },
+      {enableHighAccuracy:true, timeout:8000, maximumAge:30000}
+    );
+  });
+}
+async function punch(type){
+  if(busy) return;
+  var name = $('empName').value.trim();
+  if(!name){ toast('請先輸入員工姓名', true); $('empName').focus(); return; }
+  lsSet('pw_name', name);
+  var today = ymd(new Date());
+  var list = []; try{ list = JSON.parse(lsGet(logKey(name,today),'[]')); }catch(e){}
+  if(list.some(function(r){return r.type===type;}) && !confirm('今天已經打過「'+type+'」，確定要再打一次嗎？')) return;
+
+  setBusy(true, '正在取得定位…');
+  try{
+    var pos = await getPos();
+    $('ovText').textContent = '正在送出打卡，請稍候…';
+    var now = new Date();
+    var payload = {
+      action:'punch', name:name, type:type, note:$('empNote').value.trim(),
+      date:ymd(now), time:hms(now), lat: pos?pos.lat:'', lng: pos?pos.lng:'', acc: pos?pos.acc:'',
+      clientTs: now.toISOString()
+    };
+    var ctrl = new AbortController();
+    var to = setTimeout(function(){ ctrl.abort(); }, 20000);
+    try{
+      await fetch(API_URL, { method:'POST', mode:'no-cors', headers:{'Content-Type':'text/plain;charset=utf-8'},
+        body: JSON.stringify(payload), signal: ctrl.signal });
+    } finally { clearTimeout(to); }
+    list.push({type:type, time:payload.time.slice(0,5), note:payload.note, gps: pos?'📍 已定位':'未提供定位'});
+    lsSet(logKey(name,today), JSON.stringify(list));
+    $('empNote').value = '';
+    renderToday();
+    toast(type+'打卡完成 '+payload.time.slice(0,5)+(pos?'':'（未提供定位）'));
+    if(navigator.vibrate) navigator.vibrate(60);
+  }catch(err){
+    toast('打卡失敗，請確認網路後重試', true);
+  }finally{
+    setBusy(false);
+  }
+}
+
+/* ====== 模式切換 ====== */
+function showEmp(){
+  adminOn = false;
+  $('viewEmp').classList.remove('hidden'); $('viewAdmin').classList.add('hidden');
+  $('btnMode').textContent = '管理員'; $('title').textContent = '上下班打卡';
+}
+function showAdmin(){
+  adminOn = true;
+  $('viewEmp').classList.add('hidden'); $('viewAdmin').classList.remove('hidden');
+  $('btnMode').textContent = '返回打卡'; $('title').textContent = '管理員專區';
+  fillSettings();
+  loadRecords();
+}
+function openPw(){ $('pwInput').value=''; $('pwErr').textContent=''; $('pwModal').classList.remove('hidden'); setTimeout(function(){$('pwInput').focus();},50); }
+function checkPw(){
+  if($('pwInput').value === getPw()){ $('pwModal').classList.add('hidden'); showAdmin(); }
+  else { $('pwErr').textContent = '密碼錯誤'; $('pwInput').value=''; }
+}
+
+/* ====== 讀取資料 ====== */
+function pick(o, keys){
+  for(var i=0;i<keys.length;i++){ if(o[keys[i]]!==undefined && o[keys[i]]!==null && o[keys[i]]!=='') return o[keys[i]]; }
+  return '';
+}
+function normDate(v){
+  v = String(v||'').trim(); if(!v) return '';
+  if(/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  var m = v.match(/^(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})/);
+  if(m && v.indexOf('T')<0) return m[1]+'-'+pad(+m[2])+'-'+pad(+m[3]);
+  var d = new Date(v); if(!isNaN(d)) return ymd(d);
+  return '';
+}
+function normTime(v){
+  v = String(v||'').trim(); if(!v) return '';
+  var m = v.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if(m) return pad(+m[1])+':'+m[2]+':'+(m[3]||'00');
+  var d = new Date(v); if(!isNaN(d)) return hms(d);
+  return '';
+}
+function normalize(row){
+  var o = {};
+  if(Array.isArray(row)){ // 欄位順序：伺服器時間,姓名,類型,日期,時間,備註,緯度,經度,精度
+    o = {name:row[1],type:row[2],date:row[3],time:row[4],note:row[5],lat:row[6],lng:row[7],acc:row[8]};
+  } else o = row;
+  var type = String(pick(o,['type','類型','打卡類型'])).trim();
+  var r = {
+    name: String(pick(o,['name','姓名','員工'])).trim(),
+    type: type.indexOf('下')>=0 || /out/i.test(type) ? '下班' : (type.indexOf('上')>=0 || /in/i.test(type) ? '上班' : type),
+    date: normDate(pick(o,['date','日期'])),
+    time: normTime(pick(o,['time','時間'])),
+    note: String(pick(o,['note','備註'])).trim(),
+    lat: parseFloat(pick(o,['lat','緯度'])), lng: parseFloat(pick(o,['lng','經度']))
+  };
+  return r;
+}
+async function loadRecords(){
+  setBusy(true, '正在讀取打卡紀錄…');
+  $('loadInfo').textContent = '';
+  try{
+    var url = API_URL + '?action=list&_=' + Date.now();
+    var key = getCfg().key; if(key) url += '&key=' + encodeURIComponent(key);
+    var ctrl = new AbortController(); var to = setTimeout(function(){ctrl.abort();}, 25000);
+    var res; try{ res = await fetch(url, {signal:ctrl.signal, redirect:'follow'}); } finally{ clearTimeout(to); }
+    var text = await res.text(), data;
+    try{ data = JSON.parse(text); }catch(e){ throw new Error('回傳內容不是 JSON，請確認 Web App 已部署為「任何人可存取」'); }
+    if(data && data.ok===false) throw new Error(data.error || '後端拒絕存取');
+    var arr = Array.isArray(data) ? data : (data.records || data.data || data.rows || []);
+    records = arr.map(normalize).filter(function(r){ return r.name && r.date && r.time && (r.type==='上班'||r.type==='下班'); });
+    $('loadInfo').textContent = '已讀取 '+records.length+' 筆打卡紀錄（'+hms(new Date())+'）';
+    refreshNames(); render();
+  }catch(err){
+    toast('讀取失敗：'+(err.message||'網路錯誤'), true);
+    $('loadInfo').textContent = '讀取失敗：'+(err.message||'網路錯誤');
+  }finally{ setBusy(false); }
+}
+
+/* ====== 計算 ====== */
+function toH(t){ var p=t.split(':'); return (+p[0]) + (+p[1])/60 + (+(p[2]||0))/3600; }
+function r2(x){ return Math.round(x*100)/100; }
+function money(x){ return Math.round(x).toLocaleString('zh-TW'); }
+function fmtH(x){ return r2(x).toFixed(2); }
+
+function buildDays(month, nameFilter){
+  var cfg = getCfg(), map = {};
+  records.forEach(function(r){
+    if(r.date.slice(0,7)!==month) return;
+    if(nameFilter && r.name!==nameFilter) return;
+    var k = r.name+'|'+r.date;
+    (map[k] = map[k] || {name:r.name, date:r.date, ins:[], outs:[], notes:[]});
+    (r.type==='上班'?map[k].ins:map[k].outs).push(r);
+    if(r.note && map[k].notes.indexOf(r.note)<0) map[k].notes.push(r.note);
+  });
+  var days = Object.keys(map).map(function(k){
+    var d = map[k];
+    d.ins.sort(function(a,b){return a.time<b.time?-1:1;});
+    d.outs.sort(function(a,b){return a.time<b.time?-1:1;});
+    d.inR = d.ins[0] || null; d.outR = d.outs.length? d.outs[d.outs.length-1] : null;
+    d.ok = !!(d.inR && d.outR && toH(d.outR.time) > toH(d.inR.time));
+    d.gross=d.lunch=d.net=d.ot=d.pay=0;
+    if(d.ok){
+      d.gross = toH(d.outR.time) - toH(d.inR.time);
+      d.lunch = d.gross >= cfg.lunchTh ? cfg.lunchMin/60 : 0;
+      d.net = Math.max(0, d.gross - d.lunch);
+      var reg = Math.min(d.net, cfg.std);
+      d.ot = Math.max(0, d.net - cfg.std);
+      var o1 = Math.min(d.ot, cfg.ot1H), o2 = d.ot - o1;
+      d.pay = reg*cfg.rate + o1*cfg.rate*cfg.ot1 + o2*cfg.rate*cfg.ot2;
+    }
+    return d;
+  });
+  days.sort(function(a,b){ return a.name===b.name ? (a.date<b.date?-1:1) : (a.name<b.name?-1:1); });
+  return days;
+}
+function summarize(days){
+  var m = {};
+  days.forEach(function(d){
+    var s = (m[d.name] = m[d.name] || {name:d.name, days:0, net:0, ot:0, pay:0, bad:0});
+    if(d.ok){ s.days++; s.net+=d.net; s.ot+=d.ot; s.pay+=d.pay; } else s.bad++;
+  });
+  return Object.keys(m).sort().map(function(k){ return m[k]; });
+}
+function mapLink(r){
+  if(r && isFinite(r.lat) && isFinite(r.lng)) return '<a href="https://www.google.com/maps?q='+r.lat+','+r.lng+'" target="_blank" rel="noopener">📍地圖</a>';
+  return '<span class="muted">未提供定位</span>';
+}
+
+/* ====== 畫面 ====== */
+function refreshNames(){
+  var month = $('fMonth').value, cur = $('fName').value;
+  var names = {}; records.forEach(function(r){ if(!month || r.date.slice(0,7)===month) names[r.name]=1; });
+  var opts = '<option value="">全部</option>' + Object.keys(names).sort().map(function(n){ return '<option value="'+esc(n)+'">'+esc(n)+'</option>'; }).join('');
+  $('fName').innerHTML = opts;
+  if(names[cur]) $('fName').value = cur;
+}
+function render(){
+  var month = $('fMonth').value, nameF = $('fName').value;
+  var days = buildDays(month, nameF), sums = summarize(days);
+  var tNet=0,tOt=0,tPay=0; sums.forEach(function(s){tNet+=s.net;tOt+=s.ot;tPay+=s.pay;});
+  $('stats').innerHTML =
+    '<div class="stat"><span>總工時（扣午休）</span><b>'+fmtH(tNet)+'</b></div>'+
+    '<div class="stat"><span>加班時數</span><b>'+fmtH(tOt)+'</b></div>'+
+    '<div class="stat"><span>預估薪資</span><b>$'+money(tPay)+'</b></div>';
+  $('sumTable').innerHTML = sums.length ?
+    '<tr><th>員工</th><th class="num">出勤天數</th><th class="num">總工時</th><th class="num">加班</th><th class="num">預估薪資</th><th class="num">缺打卡</th></tr>'+
+    sums.map(function(s){ return '<tr><td>'+esc(s.name)+'</td><td class="num">'+s.days+'</td><td class="num">'+fmtH(s.net)+'</td><td class="num">'+fmtH(s.ot)+'</td><td class="num">$'+money(s.pay)+'</td><td class="num '+(s.bad?'warn':'')+'">'+s.bad+'</td></tr>'; }).join('')
+    : '<tr><td class="empty">本月沒有資料</td></tr>';
+  $('detailTable').innerHTML = days.length ?
+    '<tr><th>日期</th><th>員工</th><th>上班</th><th>下班</th><th class="num">工時</th><th class="num">加班</th><th class="num">薪資</th><th>上班定位</th><th>下班定位</th><th>備註</th></tr>'+
+    days.map(function(d){
+      return '<tr><td>'+d.date.slice(5)+'（'+WD[new Date(d.date+'T00:00:00').getDay()]+'）</td><td>'+esc(d.name)+'</td>'+
+        '<td>'+(d.inR?d.inR.time.slice(0,5):'<span class="warn">未打</span>')+'</td>'+
+        '<td>'+(d.outR?d.outR.time.slice(0,5):'<span class="warn">未打</span>')+'</td>'+
+        '<td class="num">'+(d.ok?fmtH(d.net):'-')+'</td><td class="num">'+(d.ok&&d.ot>0?fmtH(d.ot):'-')+'</td>'+
+        '<td class="num">'+(d.ok?'$'+money(d.pay):'-')+'</td>'+
+        '<td>'+mapLink(d.inR)+'</td><td>'+mapLink(d.outR)+'</td><td>'+esc(d.notes.join('；'))+'</td></tr>';
+    }).join('')
+    : '<tr><td class="empty">本月沒有資料</td></tr>';
+}
+
+/* ====== 設定 ====== */
+function fillSettings(){
+  var c = getCfg();
+  $('sRate').value=c.rate; $('sStd').value=c.std; $('sLunchTh').value=c.lunchTh; $('sLunchMin').value=c.lunchMin;
+  $('sOt1').value=c.ot1; $('sOt1H').value=c.ot1H; $('sOt2').value=c.ot2; $('sCompany').value=c.company; $('sKey').value=c.key; $('sPw').value='';
+}
+function num(id, d){ var v = parseFloat($(id).value); return isFinite(v) && v>=0 ? v : d; }
+function saveSettings(){
+  var c = {
+    rate:num('sRate',DEFAULTS.rate), std:num('sStd',DEFAULTS.std), lunchTh:num('sLunchTh',DEFAULTS.lunchTh),
+    lunchMin:num('sLunchMin',DEFAULTS.lunchMin), ot1:num('sOt1',DEFAULTS.ot1), ot1H:num('sOt1H',DEFAULTS.ot1H),
+    ot2:num('sOt2',DEFAULTS.ot2), company:$('sCompany').value.trim(), key:$('sKey').value.trim()
+  };
+  var keyChanged = c.key !== getCfg().key;
+  lsSet('pw_cfg', JSON.stringify(c));
+  var pw = $('sPw').value;
+  if(pw){ if(pw.length<4){ toast('密碼至少 4 碼', true); return; } lsSet('pw_adminpw', pw); }
+  toast('設定已儲存'); $('sPw').value='';
+  if(keyChanged) loadRecords(); else render();
+}
+
+/* ====== 列印 ====== */
+function printReport(){
+  var month = $('fMonth').value, nameF = $('fName').value, cfg = getCfg();
+  if(!month){ toast('請先選擇月份', true); return; }
+  var days = buildDays(month, nameF);
+  if(!days.length){ toast('本月沒有資料可列印', true); return; }
+  var sums = summarize(days), html = '';
+  var ym = month.replace('-',' 年 ')+' 月';
+  sums.forEach(function(s){
+    var mine = days.filter(function(d){return d.name===s.name;});
+    html += '<div class="sheet"><h2>'+esc(cfg.company||'')+' 考勤薪資單</h2>'+
+      '<div class="meta">員工：<b>'+esc(s.name)+'</b>　月份：'+ym+'　列印時間：'+ymd(new Date())+' '+hms(new Date()).slice(0,5)+'</div>'+
+      '<table><tr><th>日期</th><th>上班</th><th>下班</th><th>午休扣除</th><th>工時</th><th>加班</th><th>薪資</th><th>備註</th></tr>'+
+      mine.map(function(d){
+        return '<tr><td>'+d.date.slice(5)+'（'+WD[new Date(d.date+'T00:00:00').getDay()]+'）</td>'+
+          '<td>'+(d.inR?d.inR.time.slice(0,5):'未打')+'</td><td>'+(d.outR?d.outR.time.slice(0,5):'未打')+'</td>'+
+          '<td class="num">'+(d.ok?fmtH(d.lunch):'-')+'</td><td class="num">'+(d.ok?fmtH(d.net):'-')+'</td>'+
+          '<td class="num">'+(d.ok&&d.ot>0?fmtH(d.ot):'-')+'</td><td class="num">'+(d.ok?money(d.pay):'-')+'</td>'+
+          '<td>'+esc(d.notes.join('；'))+'</td></tr>';
+      }).join('')+'</table>'+
+      '<div class="sum">出勤 '+s.days+' 天　總工時 '+fmtH(s.net)+' 小時（含加班 '+fmtH(s.ot)+' 小時）<br>'+
+      '計算基準：時薪 '+cfg.rate+' 元／標準工時 '+cfg.std+' 小時／滿 '+cfg.lunchTh+' 小時扣午休 '+cfg.lunchMin+' 分鐘／加班前 '+cfg.ot1H+' 小時 ×'+cfg.ot1+'、之後 ×'+cfg.ot2+'<br>'+
+      '<b>預估薪資合計：NT$ '+money(s.pay)+'</b>'+(s.bad?'<br>※ 另有 '+s.bad+' 天缺上班或下班打卡，未列入計算。':'')+'</div>'+
+      '<div class="sig"><div>員工簽名</div><div>主管簽名</div></div></div>';
+  });
+  $('printArea').innerHTML = html;
+  setTimeout(function(){ window.print(); }, 100);
+}
+
+/* ====== 初始化 ====== */
+function init(){
+  $('empName').value = lsGet('pw_name','');
+  $('fMonth').value = ymd(new Date()).slice(0,7);
+  tickClock(); setInterval(tickClock, 1000);
+  renderToday();
+  $('empName').addEventListener('input', renderToday);
+  $('empName').addEventListener('change', function(){ lsSet('pw_name', $('empName').value.trim()); renderToday(); });
+  $('btnIn').addEventListener('click', function(){ punch('上班'); });
+  $('btnOut').addEventListener('click', function(){ punch('下班'); });
+  $('btnMode').addEventListener('click', function(){ adminOn ? showEmp() : openPw(); });
+  $('pwOk').addEventListener('click', checkPw);
+  $('pwInput').addEventListener('keydown', function(e){ if(e.key==='Enter') checkPw(); });
+  $('pwCancel').addEventListener('click', function(){ $('pwModal').classList.add('hidden'); });
+  $('btnReload').addEventListener('click', loadRecords);
+  $('btnPrint').addEventListener('click', printReport);
+  $('btnSaveSet').addEventListener('click', saveSettings);
+  $('fMonth').addEventListener('change', function(){ refreshNames(); render(); });
+  $('fName').addEventListener('change', render);
+}
+init();
+})();
+</script>
+</body>
+</html>
