@@ -49,6 +49,15 @@ input:focus,select:focus{border-color:var(--primary)}
 .b-in{background:var(--in)} .b-out{background:var(--out)}
 .b-leave{width:100%;margin-top:12px;border:none;border-radius:18px;padding:16px;font-size:18px;font-weight:700;color:#fff;background:#7c3aed}
 .tag.leave{background:#7c3aed}
+.leave-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.leave-grid button{border:1px solid var(--line);background:var(--input);color:var(--text);border-radius:12px;padding:10px 6px;font-size:15px;font-weight:700;line-height:1.3}
+.leave-grid button small{display:block;font-size:12px;font-weight:500;color:var(--sub);margin-top:2px}
+.leave-grid button.on{background:#7c3aed;border-color:#7c3aed;color:#fff}
+.leave-grid button.on small{color:#e9ddff}
+.leave-desc{background:var(--input);border-radius:12px;padding:10px 12px;margin:12px 0;font-size:13.5px;line-height:1.6;color:var(--sub)}
+.seg{display:flex;gap:8px}
+.seg button{flex:1;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--input);color:var(--text);font-size:15px;font-weight:700}
+.seg button.on{background:var(--primary);border-color:var(--primary);color:#fff}
 button:disabled{opacity:.55}
 .status h3{margin:0 0 10px;font-size:16px}
 .log{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line);font-size:15px}
@@ -174,7 +183,8 @@ details summary{font-weight:700;font-size:16px;cursor:pointer;padding:2px 0}
     </div>
 
     <div class="card">
-      <h3 style="margin:0 0 10px;font-size:16px">每日明細</h3>
+      <h3 style="margin:0 0 4px;font-size:16px">每日明細</h3>
+      <div class="muted" style="margin-bottom:10px">「當日金額」：時薪制＝當日薪資；月薪制＝加班費 − 請假扣薪（底薪在彙總中另計）。</div>
       <div class="tablewrap"><table id="detailTable"></table></div>
     </div>
 
@@ -194,7 +204,9 @@ details summary{font-weight:700;font-size:16px;cursor:pointer;padding:2px 0}
       <details id="setBox">
         <summary>薪資與系統設定</summary>
         <div class="grid3 grid-set" style="margin-top:14px">
-          <div><label>時薪（元）</label><input type="number" inputmode="decimal" id="sRate"></div>
+          <div><label>預設計薪方式</label><select id="sMode"><option value="hourly">時薪制</option><option value="monthly">月薪制</option></select></div>
+          <div><label>預設月薪（元，月薪制用）</label><input type="number" inputmode="decimal" id="sMonthly"></div>
+          <div><label>預設時薪（元，時薪制用）</label><input type="number" inputmode="decimal" id="sRate"></div>
           <div><label>每日標準工時（小時）</label><input type="number" inputmode="decimal" id="sStd"></div>
           <div><label>滿幾小時扣午休</label><input type="number" inputmode="decimal" id="sLunchTh"></div>
           <div><label>午休扣除（分鐘）</label><input type="number" inputmode="numeric" id="sLunchMin"></div>
@@ -205,6 +217,12 @@ details summary{font-weight:700;font-size:16px;cursor:pointer;padding:2px 0}
           <div><label>新管理員密碼</label><input type="password" id="sPw" placeholder="不改請留白" autocomplete="new-password"></div>
           <div><label>後端金鑰（選填）</label><input id="sKey" placeholder="需與 Apps Script 一致"></div>
         </div>
+        <h4 style="margin:18px 0 4px;font-size:15px">各員工計薪方式</h4>
+        <div class="muted" style="margin-bottom:10px">每位員工可各自選時薪制或月薪制。方式選「預設」就用上面的預設；金額留空＝用預設金額（時薪制填時薪、月薪制填月薪）。</div>
+        <div id="payBox"></div>
+        <h4 style="margin:18px 0 4px;font-size:15px">各假別給薪比例（%）</h4>
+        <div class="muted" style="margin-bottom:10px">100 = 全薪、50 = 半薪、0 = 不給薪。時薪制：請假日薪資 = 標準工時 × 時薪 × 比例；月薪制：請假扣薪 = 日薪 × (1 − 比例)（半天為一半）。</div>
+        <div class="grid3 grid-set" id="lrBox"></div>
         <div class="actions"><button class="primary" id="btnSaveSet">儲存設定</button></div>
         <div class="muted" style="margin-top:8px">設定與密碼只存在這支手機的瀏覽器中。管理員密碼屬於前端防護，無法取代後端金鑰。</div>
       </details>
@@ -225,6 +243,24 @@ details summary{font-weight:700;font-size:16px;cursor:pointer;padding:2px 0}
   </div>
 </div>
 
+<!-- 請假視窗 -->
+<div class="modal hidden" id="leaveModal">
+  <div class="box" style="max-width:420px;max-height:90vh;overflow:auto">
+    <h3>請假</h3>
+    <div class="leave-grid" id="leaveGrid"></div>
+    <div class="leave-desc" id="leaveDesc">請選擇假別</div>
+    <label>請假時間</label>
+    <div class="seg" id="leaveSeg"><button type="button" data-frac="1" class="on">全天</button><button type="button" data-frac="0.5">半天</button></div>
+    <div style="height:12px"></div>
+    <label for="leaveNote">備註（選填，例如：原因、診斷證明）</label>
+    <input id="leaveNote" placeholder="沒有可留白" maxlength="60">
+    <div class="row">
+      <button type="button" id="leaveCancel">取消</button>
+      <button type="button" class="primary" id="leaveOk">確認請假</button>
+    </div>
+  </div>
+</div>
+
 <div id="overlay" class="hidden"><div class="spin"></div><div id="ovText">處理中…</div></div>
 <div id="toast" class="hidden"></div>
 
@@ -236,7 +272,45 @@ details summary{font-weight:700;font-size:16px;cursor:pointer;padding:2px 0}
 
 /* ====== 設定 ====== */
 var API_URL = 'https://script.google.com/macros/s/AKfycbxVwHIEp94gpQnbJ0ftqbQ1O6zqQGF0PBWffpfmMZYiQbGxMl05w0MpZl4Cz251v7b9/exec';
-var DEFAULTS = { rate:200, std:8, lunchTh:8, lunchMin:60, ot1:1.34, ot1H:2, ot2:1.67, company:'', key:'' };
+var DEFAULTS = { mode:'hourly', rate:200, monthly:30000, emp:{}, std:8, lunchTh:8, lunchMin:60, ot1:1.34, ot1H:2, ot2:1.67, company:'', key:'', lr:{} };
+var LEAVES = [
+  {k:'事假', r:0, d:'一年最多 14 天，不給薪。'},
+  {k:'普通傷病假', r:0.5, d:'未住院一年最多 30 天；住院（或癌症門診、安胎併入計算）二年內合計最多 1 年。30 天內工資折半發給。一年內未超過 10 天不得為不利處分，全勤獎金依請假日數比例扣發。'},
+  {k:'公傷病假', r:1, d:'因職業災害致傷病需治療休養，按實際需要給予，工資照給。'},
+  {k:'生理假', r:0.5, d:'每月 1 天，一年內不超過 3 天不併入普通傷病假，超過則併入計算；薪資均為半薪，且不得扣全勤或不利處分。'},
+  {k:'婚假', r:1, d:'14 天（2026 年 10 月 1 日起由 8 天增為 14 天），工資照給，不得扣全勤。'},
+  {k:'喪假', r:1, d:'依親屬關係給予 8 天（父母、養父母、繼父母、配偶）、6 天（祖父母、子女、配偶之父母/養父母/繼父母）或 3 天（曾祖父母、兄弟姊妹、配偶之祖父母），工資照給，不得扣全勤。'},
+  {k:'公假', r:1, d:'依法律或命令規定應給予（如教召、作證、勞資會議等），工資照給，不得扣全勤。'},
+  {k:'產假/流產假', r:1, d:'分娩前後或妊娠一定期間以上流產，依法給予相應產假及工資。（一般為年資滿 6 個月全薪、未滿 6 個月半薪，需要的話可由管理員在設定調整給薪比例。）'},
+  {k:'產檢/陪產假', r:1, d:'產檢假及配偶陪產檢、陪產假均給予法定天數，薪資照給。'},
+  {k:'安胎假', r:0.5, d:'依規定併入普通傷病假計算，工資折半發給。'},
+  {k:'家庭照顧假', r:0, d:'依規定併入事假計算，不給薪。'},
+  {k:'特別休假', r:1, d:'依勞工工作年資給予不同天數，工資照給，雇主不得限制。'}
+];
+var leavePick = null, leaveFrac = 1;
+function ratioOf(c,k){
+  if(c && c.lr && c.lr[k]!==undefined) return c.lr[k];
+  for(var i=0;i<LEAVES.length;i++){ if(LEAVES[i].k===k) return LEAVES[i].r; }
+  return 0;
+}
+/* 計薪方式：每位員工可各自設定；未設定則用預設 */
+function payOf(c,name){
+  var e = (c.emp && c.emp[name]) || {};
+  var mode = (e.mode==='hourly' || e.mode==='monthly') ? e.mode : c.mode;
+  var amt = (e.amt!==undefined && e.amt!==null && e.amt!=='' && isFinite(e.amt)) ? +e.amt : null;
+  var rate = (mode==='hourly' && amt!==null) ? amt : c.rate;
+  var monthly = (mode==='monthly' && amt!==null) ? amt : c.monthly;
+  var daily = monthly/30;                 // 日薪 = 月薪 ÷ 30
+  var heq = daily/(c.std||8);             // 加班時薪 = 日薪 ÷ 每日標準工時
+  return {mode:mode, rate:rate, monthly:monthly, daily:daily, heq:heq};
+}
+function modeTxt(s){ return s.mode==='monthly' ? '月薪 $'+money(s.monthly) : '時薪 $'+r2(s.rate); }
+function signed(x, plain){ var n = Math.round(x)||0; return (n<0?'−':'')+(plain?'':'$')+Math.abs(n).toLocaleString('zh-TW'); }
+function payTxt(r){ return r===1?'全薪':(r===0?'不給薪':(r===0.5?'半薪':Math.round(r*100)+'%薪')); }
+function lrText(c){
+  var a = LEAVES.filter(function(l){ return ratioOf(c,l.k)!==1; }).map(function(l){ return l.k+Math.round(ratioOf(c,l.k)*100)+'%'; });
+  return a.join('、')+(a.length?'；':'')+'其餘全薪';
+}
 
 var $ = function(id){ return document.getElementById(id); };
 var busy = false;
@@ -312,7 +386,7 @@ function renderToday(){
   try{ list = JSON.parse(lsGet(logKey(name, ymd(new Date())),'[]')); }catch(e){}
   if(!list.length){ box.innerHTML = '<div class="empty">今天還沒有打卡紀錄</div>'; return; }
   box.innerHTML = list.map(function(r){
-    return '<div class="log"><span><span class="tag '+(r.type==='上班'?'in':(r.type==='請假'?'leave':'out'))+'">'+esc(r.type)+'</span> &nbsp;'+esc(r.time)+
+    return '<div class="log"><span><span class="tag '+(r.type==='上班'?'in':(r.type==='請假'?'leave':'out'))+'">'+esc(r.label||r.type)+'</span> &nbsp;'+esc(r.time)+
       (r.note?' <span class="muted">'+esc(r.note)+'</span>':'')+'</span><span class="muted">'+esc(r.gps)+'</span></div>';
   }).join('');
 }
@@ -326,7 +400,7 @@ function getPos(){
     );
   });
 }
-async function punch(type){
+async function punch(type, extra){
   if(busy) return;
   var name = $('empName').value.trim();
   if(!name || name==='__new__'){ toast('請先選擇員工', true); $('empName').focus(); return; }
@@ -336,14 +410,15 @@ async function punch(type){
   if(list.some(function(r){return r.type===type;}) && !confirm('今天已經打過「'+type+'」，確定要再打一次嗎？')) return;
 
   var isLeave = (type === '請假');
-  if(isLeave && !list.some(function(r){return r.type==='請假';}) && !confirm('確定登記今天請假嗎？')) return;
+  extra = extra || {};
   setBusy(true, isLeave ? '正在登記請假…' : '正在取得定位…');
   try{
     var pos = isLeave ? null : await getPos();
     $('ovText').textContent = isLeave ? '正在送出請假，請稍候…' : '正在送出打卡，請稍候…';
     var now = new Date();
     var payload = {
-      action:'punch', name:name, type:type, note:$('empNote').value.trim(),
+      action:'punch', name:name, type: isLeave ? ('請假｜'+extra.kind+'｜'+(extra.frac<1?'半天':'全天')) : type,
+      note: isLeave ? (extra.note||'') : $('empNote').value.trim(),
       date:ymd(now), time:hms(now), lat: pos?pos.lat:'', lng: pos?pos.lng:'', acc: pos?pos.acc:'',
       clientTs: now.toISOString()
     };
@@ -353,11 +428,11 @@ async function punch(type){
       await fetch(API_URL, { method:'POST', mode:'no-cors', headers:{'Content-Type':'text/plain;charset=utf-8'},
         body: JSON.stringify(payload), signal: ctrl.signal });
     } finally { clearTimeout(to); }
-    list.push({type:type, time:payload.time.slice(0,5), note:payload.note, gps: isLeave ? '' : (pos?'📍 已定位':'未提供定位')});
+    list.push({type:type, label: isLeave ? (extra.kind+(extra.frac<1?'（半天）':'')) : '', time:payload.time.slice(0,5), note:payload.note, gps: isLeave ? '' : (pos?'📍 已定位':'未提供定位')});
     lsSet(logKey(name,today), JSON.stringify(list));
     $('empNote').value = '';
     renderToday();
-    toast(isLeave ? '已登記今天請假' : type+'打卡完成 '+payload.time.slice(0,5)+(pos?'':'（未提供定位）'));
+    toast(isLeave ? '已登記請假：'+extra.kind : type+'打卡完成 '+payload.time.slice(0,5)+(pos?'':'（未提供定位）'));
     if(navigator.vibrate) navigator.vibrate(60);
   }catch(err){
     toast('打卡失敗，請確認網路後重試', true);
@@ -413,12 +488,15 @@ function normalize(row){
     o = {name:row[1],type:row[2],date:row[3],time:row[4],note:row[5],lat:row[6],lng:row[7],acc:row[8]};
   } else o = row;
   var type = String(pick(o,['type','類型','打卡類型'])).trim();
+  var lv = null;
+  if(type.indexOf('請假')===0){ var pp = type.split('｜'); lv = {kind:pp[1]||'未分類', frac:pp[2]==='半天'?0.5:1}; type = '請假'; }
   var r = {
     name: String(pick(o,['name','姓名','員工'])).trim(),
     type: type.indexOf('下')>=0 || /out/i.test(type) ? '下班' : (type.indexOf('上')>=0 || /in/i.test(type) ? '上班' : type),
     date: normDate(pick(o,['date','日期'])),
     time: normTime(pick(o,['time','時間'])),
     note: String(pick(o,['note','備註'])).trim(),
+    leaveKind: lv?lv.kind:'', leaveFrac: lv?lv.frac:0,
     lat: parseFloat(pick(o,['lat','緯度'])), lng: parseFloat(pick(o,['lng','經度']))
   };
   return r;
@@ -437,7 +515,7 @@ async function loadRecords(){
     var arr = Array.isArray(data) ? data : (data.records || data.data || data.rows || []);
     records = arr.map(normalize).filter(function(r){ return r.name && r.date && r.time && (r.type==='上班'||r.type==='下班'||r.type==='請假'); });
     $('loadInfo').textContent = '已讀取 '+records.length+' 筆打卡紀錄（'+hms(new Date())+'）';
-    refreshNames(); render();
+    refreshNames(); render(); renderEmpPay(getCfg());
   }catch(err){
     toast('讀取失敗：'+(err.message||'網路錯誤'), true);
     $('loadInfo').textContent = '讀取失敗：'+(err.message||'網路錯誤');
@@ -447,7 +525,7 @@ async function loadRecords(){
 /* ====== 計算 ====== */
 function toH(t){ var p=t.split(':'); return (+p[0]) + (+p[1])/60 + (+(p[2]||0))/3600; }
 function r2(x){ return Math.round(x*100)/100; }
-function money(x){ return Math.round(x).toLocaleString('zh-TW'); }
+function money(x){ return (Math.round(x)||0).toLocaleString('zh-TW'); }
 function fmtH(x){ return r2(x).toFixed(2); }
 
 function buildDays(month, nameFilter){
@@ -457,7 +535,7 @@ function buildDays(month, nameFilter){
     if(nameFilter && r.name!==nameFilter) return;
     var k = r.name+'|'+r.date;
     (map[k] = map[k] || {name:r.name, date:r.date, ins:[], outs:[], notes:[], leave:false});
-    if(r.type==='請假') map[k].leave = true;
+    if(r.type==='請假'){ map[k].leave = true; map[k].leaveKind = r.leaveKind; map[k].leaveFrac = r.leaveFrac || 1; }
     else (r.type==='上班'?map[k].ins:map[k].outs).push(r);
     if(r.note && map[k].notes.indexOf(r.note)<0) map[k].notes.push(r.note);
   });
@@ -467,7 +545,16 @@ function buildDays(month, nameFilter){
     d.outs.sort(function(a,b){return a.time<b.time?-1:1;});
     d.inR = d.ins[0] || null; d.outR = d.outs.length? d.outs[d.outs.length-1] : null;
     d.ok = !!(d.inR && d.outR && toH(d.outR.time) > toH(d.inR.time));
-    d.gross=d.lunch=d.net=d.ot=d.pay=0;
+    var P = payOf(cfg, d.name), isMonthly = (P.mode==='monthly');
+    d.mode = P.mode;
+    d.gross=d.lunch=d.net=d.ot=d.pay=d.otPay=0;
+    d.leaveHrs=d.leavePay=d.ratio=0;
+    if(d.leave){
+      d.leaveHrs = cfg.std*d.leaveFrac; d.ratio = ratioOf(cfg, d.leaveKind);
+      // 時薪制：請假給薪（為正）；月薪制：請假扣薪（為負）= 日薪 ×（1 − 給薪比例）× 天數
+      d.leavePay = isMonthly ? (0 - P.daily*(1-d.ratio)*d.leaveFrac) : d.leaveHrs*P.rate*d.ratio;
+      d.pay = d.leavePay;
+    }
     if(d.ok){
       d.gross = toH(d.outR.time) - toH(d.inR.time);
       d.lunch = d.gross >= cfg.lunchTh ? cfg.lunchMin/60 : 0;
@@ -475,7 +562,12 @@ function buildDays(month, nameFilter){
       var reg = Math.min(d.net, cfg.std);
       d.ot = Math.max(0, d.net - cfg.std);
       var o1 = Math.min(d.ot, cfg.ot1H), o2 = d.ot - o1;
-      d.pay = reg*cfg.rate + o1*cfg.rate*cfg.ot1 + o2*cfg.rate*cfg.ot2;
+      if(isMonthly){
+        d.otPay = o1*P.heq*cfg.ot1 + o2*P.heq*cfg.ot2;      // 月薪制：只另算加班費
+        d.pay = d.otPay + d.leavePay;
+      } else {
+        d.pay = reg*P.rate + o1*P.rate*cfg.ot1 + o2*P.rate*cfg.ot2 + d.leavePay;
+      }
     }
     return d;
   });
@@ -483,16 +575,23 @@ function buildDays(month, nameFilter){
   return days;
 }
 function summarize(days){
+  var cfgS = getCfg();
   var m = {};
   days.forEach(function(d){
-    var s = (m[d.name] = m[d.name] || {name:d.name, days:0, net:0, ot:0, pay:0, bad:0, leave:0});
-    if(d.leave) s.leave++;
-    if(d.ok){ s.days++; s.net+=d.net; s.ot+=d.ot; s.pay+=d.pay; } else if(!d.leave) s.bad++;
+    var s = (m[d.name] = m[d.name] || (function(){
+      var P = payOf(cfgS, d.name), base = P.mode==='monthly' ? P.monthly : 0;
+      return {name:d.name, mode:P.mode, rate:P.rate, monthly:P.monthly, daily:P.daily, heq:P.heq, base:base,
+              days:0, net:0, ot:0, pay:base, bad:0, leave:0, lpay:0, otpay:0};
+    })());
+    if(d.leave){ s.leave += d.leaveFrac; s.lpay += d.leavePay; }
+    s.pay += d.pay; s.otpay += d.otPay||0;
+    if(d.ok){ s.days++; s.net+=d.net; s.ot+=d.ot; } else if(!d.leave) s.bad++;
   });
   return Object.keys(m).sort().map(function(k){ return m[k]; });
 }
 function miss(d){ return d.leave ? '<span class="muted">請假</span>' : '<span class="warn">未打</span>'; }
-function noteTxt(d){ return (d.leave && d.ok ? ['請假'] : []).concat(d.notes).join('；'); }
+function leaveLabel(d){ return '請假：'+d.leaveKind+(d.leaveFrac<1?'（半天）':'')+'（'+payTxt(d.ratio)+'）'; }
+function noteTxt(d){ return (d.leave ? [leaveLabel(d)] : []).concat(d.notes).join('；'); }
 function mapLink(r){
   if(r && isFinite(r.lat) && isFinite(r.lng)) return '<a href="https://www.google.com/maps?q='+r.lat+','+r.lng+'" target="_blank" rel="noopener">📍地圖</a>';
   return '<span class="muted">未提供定位</span>';
@@ -515,17 +614,17 @@ function render(){
     '<div class="stat"><span>加班時數</span><b>'+fmtH(tOt)+'</b></div>'+
     '<div class="stat"><span>預估薪資</span><b>$'+money(tPay)+'</b></div>';
   $('sumTable').innerHTML = sums.length ?
-    '<tr><th>員工</th><th class="num">出勤天數</th><th class="num">總工時</th><th class="num">加班</th><th class="num">預估薪資</th><th class="num">請假</th><th class="num">缺打卡</th></tr>'+
-    sums.map(function(s){ return '<tr><td>'+esc(s.name)+'</td><td class="num">'+s.days+'</td><td class="num">'+fmtH(s.net)+'</td><td class="num">'+fmtH(s.ot)+'</td><td class="num">$'+money(s.pay)+'</td><td class="num">'+s.leave+'</td><td class="num '+(s.bad?'warn':'')+'">'+s.bad+'</td></tr>'; }).join('')
+    '<tr><th>員工</th><th>計薪</th><th class="num">出勤天數</th><th class="num">總工時</th><th class="num">加班</th><th class="num">預估薪資</th><th class="num">請假(天)</th><th class="num">請假給薪／扣薪</th><th class="num">缺打卡</th></tr>'+
+    sums.map(function(s){ return '<tr><td>'+esc(s.name)+'</td><td>'+modeTxt(s)+'</td><td class="num">'+s.days+'</td><td class="num">'+fmtH(s.net)+'</td><td class="num">'+fmtH(s.ot)+'</td><td class="num">$'+money(s.pay)+'</td><td class="num">'+r2(s.leave)+'</td><td class="num">'+signed(s.lpay)+'</td><td class="num '+(s.bad?'warn':'')+'">'+s.bad+'</td></tr>'; }).join('')
     : '<tr><td class="empty">本月沒有資料</td></tr>';
   $('detailTable').innerHTML = days.length ?
-    '<tr><th>日期</th><th>員工</th><th>上班</th><th>下班</th><th class="num">工時</th><th class="num">加班</th><th class="num">薪資</th><th>上班定位</th><th>下班定位</th><th>備註</th></tr>'+
+    '<tr><th>日期</th><th>員工</th><th>上班</th><th>下班</th><th class="num">工時</th><th class="num">加班</th><th class="num">當日金額</th><th>上班定位</th><th>下班定位</th><th>備註</th></tr>'+
     days.map(function(d){
       return '<tr><td>'+d.date.slice(5)+'（'+WD[new Date(d.date+'T00:00:00').getDay()]+'）</td><td>'+esc(d.name)+'</td>'+
         '<td>'+(d.inR?d.inR.time.slice(0,5):miss(d))+'</td>'+
         '<td>'+(d.outR?d.outR.time.slice(0,5):miss(d))+'</td>'+
         '<td class="num">'+(d.ok?fmtH(d.net):'-')+'</td><td class="num">'+(d.ok&&d.ot>0?fmtH(d.ot):'-')+'</td>'+
-        '<td class="num">'+(d.ok?'$'+money(d.pay):'-')+'</td>'+
+        '<td class="num">'+(d.ok||d.leave?signed(d.pay):'-')+'</td>'+
         '<td>'+mapLink(d.inR)+'</td><td>'+mapLink(d.outR)+'</td><td>'+esc(noteTxt(d))+'</td></tr>';
     }).join('')
     : '<tr><td class="empty">本月沒有資料</td></tr>';
@@ -534,15 +633,66 @@ function render(){
 /* ====== 設定 ====== */
 function fillSettings(){
   var c = getCfg();
-  $('sRate').value=c.rate; $('sStd').value=c.std; $('sLunchTh').value=c.lunchTh; $('sLunchMin').value=c.lunchMin;
-  $('sOt1').value=c.ot1; $('sOt1H').value=c.ot1H; $('sOt2').value=c.ot2; $('sCompany').value=c.company; $('sKey').value=c.key; $('sPw').value='';
+  $('sMode').value=c.mode; $('sMonthly').value=c.monthly; renderEmpPay(c); $('sRate').value=c.rate; $('sStd').value=c.std; $('sLunchTh').value=c.lunchTh; $('sLunchMin').value=c.lunchMin;
+  $('sOt1').value=c.ot1; $('sOt1H').value=c.ot1H; $('sOt2').value=c.ot2; $('sCompany').value=c.company; $('sKey').value=c.key; $('sPw').value=''; renderLr(c);
+}
+function renderEmpPay(c){
+  var seen = {}; getEmps().forEach(function(n){ seen[n]=1; }); records.forEach(function(r){ seen[r.name]=1; });
+  var names = Object.keys(seen).sort();
+  $('payBox').innerHTML = names.length ? names.map(function(n){
+    return '<div style="display:grid;grid-template-columns:1fr 1.1fr 1.1fr;gap:8px;align-items:center;margin-bottom:8px">'+
+      '<b>'+esc(n)+'</b>'+
+      '<select data-pm="'+esc(n)+'"><option value="">預設</option><option value="hourly">時薪制</option><option value="monthly">月薪制</option></select>'+
+      '<input type="number" inputmode="decimal" min="0" data-pa="'+esc(n)+'" placeholder="金額"></div>';
+  }).join('') : '<div class="muted">尚無員工</div>';
+  var sels = $('payBox').querySelectorAll('select[data-pm]'), ins = $('payBox').querySelectorAll('input[data-pa]');
+  for(var i=0;i<sels.length;i++){
+    var e = (c.emp && c.emp[sels[i].getAttribute('data-pm')]) || {};
+    sels[i].value = e.mode || '';
+    ins[i].value = (e.amt!==undefined && e.amt!==null && e.amt!=='') ? e.amt : '';
+  }
+}
+function collectEmp(){
+  var o = {}, sels = $('payBox').querySelectorAll('select[data-pm]'), ins = $('payBox').querySelectorAll('input[data-pa]');
+  for(var i=0;i<sels.length;i++){
+    var n = sels[i].getAttribute('data-pm'), m = sels[i].value, a = parseFloat(ins[i].value);
+    var e = {}; if(m) e.mode = m; if(isFinite(a) && a>=0) e.amt = a;
+    if(m || e.amt!==undefined) o[n] = e;
+  }
+  return o;
+}
+function renderLr(c){
+  $('lrBox').innerHTML = LEAVES.map(function(l){
+    return '<div><label>'+esc(l.k)+'</label><input type="number" inputmode="decimal" min="0" max="100" data-lr="'+esc(l.k)+'" value="'+Math.round(ratioOf(c,l.k)*100)+'"></div>';
+  }).join('');
+}
+function collectLr(){
+  var o = {}, els = $('lrBox').querySelectorAll('input[data-lr]');
+  for(var i=0;i<els.length;i++){
+    var v = parseFloat(els[i].value);
+    if(isFinite(v) && v>=0) o[els[i].getAttribute('data-lr')] = Math.min(v,100)/100;
+  }
+  return o;
+}
+function openLeave(){
+  var name = $('empName').value;
+  if(!name || name==='__new__'){ toast('請先選擇員工', true); return; }
+  leavePick = null; leaveFrac = 1;
+  $('leaveNote').value = $('empNote').value;
+  $('leaveGrid').innerHTML = LEAVES.map(function(l){
+    return '<button type="button" data-k="'+esc(l.k)+'">'+esc(l.k)+'<small>'+payTxt(l.r)+'</small></button>';
+  }).join('');
+  $('leaveDesc').textContent = '請選擇假別';
+  var seg = $('leaveSeg').children; seg[0].classList.add('on'); seg[1].classList.remove('on');
+  $('leaveModal').classList.remove('hidden');
 }
 function num(id, d){ var v = parseFloat($(id).value); return isFinite(v) && v>=0 ? v : d; }
 function saveSettings(){
   var c = {
+    mode:$('sMode').value, monthly:num('sMonthly',DEFAULTS.monthly), emp:collectEmp(),
     rate:num('sRate',DEFAULTS.rate), std:num('sStd',DEFAULTS.std), lunchTh:num('sLunchTh',DEFAULTS.lunchTh),
     lunchMin:num('sLunchMin',DEFAULTS.lunchMin), ot1:num('sOt1',DEFAULTS.ot1), ot1H:num('sOt1H',DEFAULTS.ot1H),
-    ot2:num('sOt2',DEFAULTS.ot2), company:$('sCompany').value.trim(), key:$('sKey').value.trim()
+    ot2:num('sOt2',DEFAULTS.ot2), company:$('sCompany').value.trim(), key:$('sKey').value.trim(), lr:collectLr()
   };
   var keyChanged = c.key !== getCfg().key;
   lsSet('pw_cfg', JSON.stringify(c));
@@ -561,20 +711,20 @@ function printReport(){
   var sums = summarize(days), html = '';
   var ym = month.replace('-',' 年 ')+' 月';
   sums.forEach(function(s){
-    var mine = days.filter(function(d){return d.name===s.name;});
+    var mine = days.filter(function(d){return d.name===s.name;}), mo = (s.mode==='monthly');
     html += '<div class="sheet"><h2>'+esc(cfg.company||'')+' 考勤薪資單</h2>'+
       '<div class="meta">員工：<b>'+esc(s.name)+'</b>　月份：'+ym+'　列印時間：'+ymd(new Date())+' '+hms(new Date()).slice(0,5)+'</div>'+
-      '<table><tr><th>日期</th><th>上班</th><th>下班</th><th>午休扣除</th><th>工時</th><th>加班</th><th>薪資</th><th>備註</th></tr>'+
+      '<table><tr><th>日期</th><th>上班</th><th>下班</th><th>午休扣除</th><th>工時</th><th>加班</th><th>'+(mo?'加班費／扣薪':'薪資')+'</th><th>備註</th></tr>'+
       mine.map(function(d){
         return '<tr><td>'+d.date.slice(5)+'（'+WD[new Date(d.date+'T00:00:00').getDay()]+'）</td>'+
           '<td>'+(d.inR?d.inR.time.slice(0,5):(d.leave?'請假':'未打'))+'</td><td>'+(d.outR?d.outR.time.slice(0,5):(d.leave?'請假':'未打'))+'</td>'+
           '<td class="num">'+(d.ok?fmtH(d.lunch):'-')+'</td><td class="num">'+(d.ok?fmtH(d.net):'-')+'</td>'+
-          '<td class="num">'+(d.ok&&d.ot>0?fmtH(d.ot):'-')+'</td><td class="num">'+(d.ok?money(d.pay):'-')+'</td>'+
+          '<td class="num">'+(d.ok&&d.ot>0?fmtH(d.ot):'-')+'</td><td class="num">'+(d.ok||d.leave?signed(d.pay,true):'-')+'</td>'+
           '<td>'+esc(noteTxt(d))+'</td></tr>';
       }).join('')+'</table>'+
-      '<div class="sum">出勤 '+s.days+' 天　請假 '+s.leave+' 天　總工時 '+fmtH(s.net)+' 小時（含加班 '+fmtH(s.ot)+' 小時）<br>'+
-      '計算基準：時薪 '+cfg.rate+' 元／標準工時 '+cfg.std+' 小時／滿 '+cfg.lunchTh+' 小時扣午休 '+cfg.lunchMin+' 分鐘／加班前 '+cfg.ot1H+' 小時 ×'+cfg.ot1+'、之後 ×'+cfg.ot2+'<br>'+
-      '<b>預估薪資合計：NT$ '+money(s.pay)+'</b>'+(s.bad?'<br>※ 另有 '+s.bad+' 天缺上班或下班打卡，未列入計算。':'')+'</div>'+
+      '<div class="sum">出勤 '+s.days+' 天　請假 '+r2(s.leave)+' 天　總工時 '+fmtH(s.net)+' 小時（含加班 '+fmtH(s.ot)+' 小時）<br>'+
+      '計算基準：'+(mo ? '月薪 '+money(s.monthly)+' 元（日薪 ＝ 月薪 ÷ 30 ＝ '+money(s.daily)+' 元；加班時薪 ＝ 日薪 ÷ '+cfg.std+' ＝ '+r2(s.heq)+' 元）' : '時薪 '+r2(s.rate)+' 元')+'／標準工時 '+cfg.std+' 小時／滿 '+cfg.lunchTh+' 小時扣午休 '+cfg.lunchMin+' 分鐘／加班前 '+cfg.ot1H+' 小時 ×'+cfg.ot1+'、之後 ×'+cfg.ot2+'<br>'+(mo?'請假扣薪：日薪 × (1 − 給薪比例) × 天數':'請假給薪：標準工時 × 時薪 × 給薪比例')+'（'+lrText(cfg)+'）<br>'+
+      (mo ? '月薪 '+money(s.base)+' ＋ 加班費 '+money(s.otpay)+' － 請假扣薪 '+money(-s.lpay)+'<br>' : '')+'<b>預估薪資合計：NT$ '+money(s.pay)+'</b>'+(!mo&&s.lpay?'（含請假給薪 NT$ '+money(s.lpay)+'）':'')+(s.bad?'<br>※ 另有 '+s.bad+' 天缺上班或下班打卡，未列入計算。':'')+'</div>'+
       '<div class="sig"><div>員工簽名</div><div>主管簽名</div></div></div>';
   });
   $('printArea').innerHTML = html;
@@ -614,7 +764,25 @@ function init(){
   });
   $('btnIn').addEventListener('click', function(){ punch('上班'); });
   $('btnOut').addEventListener('click', function(){ punch('下班'); });
-  $('btnLeave').addEventListener('click', function(){ punch('請假'); });
+  $('btnLeave').addEventListener('click', openLeave);
+  $('leaveCancel').addEventListener('click', function(){ $('leaveModal').classList.add('hidden'); });
+  $('leaveGrid').addEventListener('click', function(e){
+    var b = e.target.closest('button[data-k]'); if(!b) return;
+    leavePick = b.getAttribute('data-k');
+    Array.prototype.forEach.call($('leaveGrid').children, function(x){ x.classList.toggle('on', x===b); });
+    var l = LEAVES.filter(function(x){ return x.k===leavePick; })[0];
+    $('leaveDesc').textContent = l.d + '　【' + payTxt(l.r) + '】';
+  });
+  $('leaveSeg').addEventListener('click', function(e){
+    var b = e.target.closest('button[data-frac]'); if(!b) return;
+    leaveFrac = parseFloat(b.getAttribute('data-frac'));
+    Array.prototype.forEach.call($('leaveSeg').children, function(x){ x.classList.toggle('on', x===b); });
+  });
+  $('leaveOk').addEventListener('click', function(){
+    if(!leavePick){ toast('請先選擇假別', true); return; }
+    $('leaveModal').classList.add('hidden');
+    punch('請假', {kind:leavePick, frac:leaveFrac, note:$('leaveNote').value.trim()});
+  });
   $('btnMode').addEventListener('click', function(){ adminOn ? showEmp() : openPw(); });
   $('pwOk').addEventListener('click', checkPw);
   $('pwInput').addEventListener('keydown', function(e){ if(e.key==='Enter') checkPw(); });
