@@ -218,7 +218,7 @@ details summary{font-weight:700;font-size:16px;cursor:pointer;padding:2px 0}
           <div><label>後端金鑰（選填）</label><input id="sKey" placeholder="需與 Apps Script 一致"></div>
         </div>
         <h4 style="margin:18px 0 4px;font-size:15px">各員工計薪方式</h4>
-        <div class="muted" style="margin-bottom:10px">每位員工可各自選時薪制或月薪制。方式選「預設」就用上面的預設；金額留空＝用預設金額（時薪制填時薪、月薪制填月薪）。</div>
+        <div class="muted" style="margin-bottom:10px">每位員工可各自選時薪制或月薪制。方式選「預設」就用上面的預設；金額留空＝用預設金額（時薪制填時薪、月薪制填月薪）。月薪制的員工若月中到職或離職，填上到職日／離職日，該月底薪會按「日薪（月薪 ÷ 30）× 在職天數」折算，當天也算在職。</div>
         <div id="payBox"></div>
         <h4 style="margin:18px 0 4px;font-size:15px">各假別給薪比例（%）</h4>
         <div class="muted" style="margin-bottom:10px">100 = 全薪、50 = 半薪、0 = 不給薪。時薪制：請假日薪資 = 標準工時 × 時薪 × 比例；月薪制：請假扣薪 = 日薪 × (1 − 比例)（半天為一半）。</div>
@@ -302,9 +302,18 @@ function payOf(c,name){
   var monthly = (mode==='monthly' && amt!==null) ? amt : c.monthly;
   var daily = monthly/30;                 // 日薪 = 月薪 ÷ 30
   var heq = daily/(c.std||8);             // 加班時薪 = 日薪 ÷ 每日標準工時
-  return {mode:mode, rate:rate, monthly:monthly, daily:daily, heq:heq};
+  return {mode:mode, rate:rate, monthly:monthly, daily:daily, heq:heq, start:e.start||'', end:e.end||''};
 }
-function modeTxt(s){ return s.mode==='monthly' ? '月薪 $'+money(s.monthly) : '時薪 $'+r2(s.rate); }
+/* 當月在職日數（日曆天）。到職日、離職日當天都算在職。 */
+function empDays(month, start, end){
+  var p = (month||'').split('-'), y = +p[0], m = +p[1];
+  if(!y || !m) return {days:30, dim:30};
+  var dim = new Date(y, m, 0).getDate(), a = 1, z = dim;
+  if(start){ if(start.slice(0,7) > month) return {days:0, dim:dim}; if(start.slice(0,7) === month) a = +start.slice(8,10); }
+  if(end){ if(end.slice(0,7) < month) return {days:0, dim:dim}; if(end.slice(0,7) === month) z = +end.slice(8,10); }
+  return {days:Math.max(0, z-a+1), dim:dim};
+}
+function modeTxt(s){ return s.mode==='monthly' ? '月薪 $'+money(s.monthly)+(s.part?'（在職 '+s.wd+' 天）':'') : '時薪 $'+r2(s.rate); }
 function signed(x, plain){ var n = Math.round(x)||0; return (n<0?'−':'')+(plain?'':'$')+Math.abs(n).toLocaleString('zh-TW'); }
 function payTxt(r){ return r===1?'全薪':(r===0?'不給薪':(r===0.5?'半薪':Math.round(r*100)+'%薪')); }
 function lrText(c){
@@ -574,13 +583,18 @@ function buildDays(month, nameFilter){
   days.sort(function(a,b){ return a.name===b.name ? (a.date<b.date?-1:1) : (a.name<b.name?-1:1); });
   return days;
 }
-function summarize(days){
+function summarize(days, month){
   var cfgS = getCfg();
   var m = {};
   days.forEach(function(d){
     var s = (m[d.name] = m[d.name] || (function(){
-      var P = payOf(cfgS, d.name), base = P.mode==='monthly' ? P.monthly : 0;
-      return {name:d.name, mode:P.mode, rate:P.rate, monthly:P.monthly, daily:P.daily, heq:P.heq, base:base,
+      var P = payOf(cfgS, d.name), base = 0, wd = 0, dim = 30, part = false;
+      if(P.mode==='monthly'){
+        var ed = empDays(month, P.start, P.end); wd = ed.days; dim = ed.dim;
+        part = wd < Math.min(dim, 30);                                 // 非整月在職 → 按日折算（日薪 × 在職天數，不超過月薪）
+        base = part ? Math.min(P.monthly, P.daily*wd) : P.monthly;
+      }
+      return {name:d.name, mode:P.mode, rate:P.rate, monthly:P.monthly, daily:P.daily, heq:P.heq, base:base, wd:wd, dim:dim, part:part,
               days:0, net:0, ot:0, pay:base, bad:0, leave:0, lpay:0, otpay:0};
     })());
     if(d.leave){ s.leave += d.leaveFrac; s.lpay += d.leavePay; }
@@ -607,7 +621,7 @@ function refreshNames(){
 }
 function render(){
   var month = $('fMonth').value, nameF = $('fName').value;
-  var days = buildDays(month, nameF), sums = summarize(days);
+  var days = buildDays(month, nameF), sums = summarize(days, month);
   var tNet=0,tOt=0,tPay=0; sums.forEach(function(s){tNet+=s.net;tOt+=s.ot;tPay+=s.pay;});
   $('stats').innerHTML =
     '<div class="stat"><span>總工時（扣午休）</span><b>'+fmtH(tNet)+'</b></div>'+
@@ -643,21 +657,28 @@ function renderEmpPay(c){
     return '<div style="display:grid;grid-template-columns:1fr 1.1fr 1.1fr;gap:8px;align-items:center;margin-bottom:8px">'+
       '<b>'+esc(n)+'</b>'+
       '<select data-pm="'+esc(n)+'"><option value="">預設</option><option value="hourly">時薪制</option><option value="monthly">月薪制</option></select>'+
-      '<input type="number" inputmode="decimal" min="0" data-pa="'+esc(n)+'" placeholder="金額"></div>';
+      '<input type="number" inputmode="decimal" min="0" data-pa="'+esc(n)+'" placeholder="金額"></div>'+
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 16px">'+
+      '<div><label>到職日（選填）</label><input type="date" data-ps="'+esc(n)+'"></div>'+
+      '<div><label>離職日（選填）</label><input type="date" data-pe="'+esc(n)+'"></div></div>';
   }).join('') : '<div class="muted">尚無員工</div>';
-  var sels = $('payBox').querySelectorAll('select[data-pm]'), ins = $('payBox').querySelectorAll('input[data-pa]');
+  var sels = $('payBox').querySelectorAll('select[data-pm]'), ins = $('payBox').querySelectorAll('input[data-pa]'),
+      ps = $('payBox').querySelectorAll('input[data-ps]'), pe = $('payBox').querySelectorAll('input[data-pe]');
   for(var i=0;i<sels.length;i++){
     var e = (c.emp && c.emp[sels[i].getAttribute('data-pm')]) || {};
     sels[i].value = e.mode || '';
     ins[i].value = (e.amt!==undefined && e.amt!==null && e.amt!=='') ? e.amt : '';
+    ps[i].value = e.start || ''; pe[i].value = e.end || '';
   }
 }
 function collectEmp(){
-  var o = {}, sels = $('payBox').querySelectorAll('select[data-pm]'), ins = $('payBox').querySelectorAll('input[data-pa]');
+  var o = {}, sels = $('payBox').querySelectorAll('select[data-pm]'), ins = $('payBox').querySelectorAll('input[data-pa]'),
+      ps = $('payBox').querySelectorAll('input[data-ps]'), pe = $('payBox').querySelectorAll('input[data-pe]');
   for(var i=0;i<sels.length;i++){
     var n = sels[i].getAttribute('data-pm'), m = sels[i].value, a = parseFloat(ins[i].value);
     var e = {}; if(m) e.mode = m; if(isFinite(a) && a>=0) e.amt = a;
-    if(m || e.amt!==undefined) o[n] = e;
+    if(ps[i].value) e.start = ps[i].value; if(pe[i].value) e.end = pe[i].value;
+    if(Object.keys(e).length) o[n] = e;
   }
   return o;
 }
@@ -708,7 +729,7 @@ function printReport(){
   if(!month){ toast('請先選擇月份', true); return; }
   var days = buildDays(month, nameF);
   if(!days.length){ toast('本月沒有資料可列印', true); return; }
-  var sums = summarize(days), html = '';
+  var sums = summarize(days, month), html = '';
   var ym = month.replace('-',' 年 ')+' 月';
   sums.forEach(function(s){
     var mine = days.filter(function(d){return d.name===s.name;}), mo = (s.mode==='monthly');
@@ -723,8 +744,8 @@ function printReport(){
           '<td>'+esc(noteTxt(d))+'</td></tr>';
       }).join('')+'</table>'+
       '<div class="sum">出勤 '+s.days+' 天　請假 '+r2(s.leave)+' 天　總工時 '+fmtH(s.net)+' 小時（含加班 '+fmtH(s.ot)+' 小時）<br>'+
-      '計算基準：'+(mo ? '月薪 '+money(s.monthly)+' 元（日薪 ＝ 月薪 ÷ 30 ＝ '+money(s.daily)+' 元；加班時薪 ＝ 日薪 ÷ '+cfg.std+' ＝ '+r2(s.heq)+' 元）' : '時薪 '+r2(s.rate)+' 元')+'／標準工時 '+cfg.std+' 小時／滿 '+cfg.lunchTh+' 小時扣午休 '+cfg.lunchMin+' 分鐘／加班前 '+cfg.ot1H+' 小時 ×'+cfg.ot1+'、之後 ×'+cfg.ot2+'<br>'+(mo?'請假扣薪：日薪 × (1 − 給薪比例) × 天數':'請假給薪：標準工時 × 時薪 × 給薪比例')+'（'+lrText(cfg)+'）<br>'+
-      (mo ? '月薪 '+money(s.base)+' ＋ 加班費 '+money(s.otpay)+' － 請假扣薪 '+money(-s.lpay)+'<br>' : '')+'<b>預估薪資合計：NT$ '+money(s.pay)+'</b>'+(!mo&&s.lpay?'（含請假給薪 NT$ '+money(s.lpay)+'）':'')+(s.bad?'<br>※ 另有 '+s.bad+' 天缺上班或下班打卡，未列入計算。':'')+'</div>'+
+      '計算基準：'+(mo ? '月薪 '+money(s.monthly)+' 元（日薪 ＝ 月薪 ÷ 30 ＝ '+money(s.daily)+' 元；加班時薪 ＝ 日薪 ÷ '+cfg.std+' ＝ '+r2(s.heq)+' 元）'+(s.part?'；本月在職 '+s.wd+' 天，底薪 ＝ 日薪 × '+s.wd+' ＝ '+money(s.base)+' 元':'') : '時薪 '+r2(s.rate)+' 元')+'／標準工時 '+cfg.std+' 小時／滿 '+cfg.lunchTh+' 小時扣午休 '+cfg.lunchMin+' 分鐘／加班前 '+cfg.ot1H+' 小時 ×'+cfg.ot1+'、之後 ×'+cfg.ot2+'<br>'+(mo?'請假扣薪：日薪 × (1 − 給薪比例) × 天數':'請假給薪：標準工時 × 時薪 × 給薪比例')+'（'+lrText(cfg)+'）<br>'+
+      (mo ? '底薪 '+money(s.base)+(s.part?'（按在職 '+s.wd+' 天折算）':'')+' ＋ 加班費 '+money(s.otpay)+' － 請假扣薪 '+money(-s.lpay)+'<br>' : '')+'<b>預估薪資合計：NT$ '+money(s.pay)+'</b>'+(!mo&&s.lpay?'（含請假給薪 NT$ '+money(s.lpay)+'）':'')+(s.bad?'<br>※ 另有 '+s.bad+' 天缺上班或下班打卡，未列入計算。':'')+'</div>'+
       '<div class="sig"><div>員工簽名</div><div>主管簽名</div></div></div>';
   });
   $('printArea').innerHTML = html;
