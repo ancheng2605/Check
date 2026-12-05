@@ -335,7 +335,7 @@ function getCfg(){
   var o = {}; for(var k in DEFAULTS){ o[k] = (c[k]===undefined? DEFAULTS[k] : c[k]); }
   return o;
 }
-function getPw(){ return lsGet('pw_adminpw','1234'); }
+function getPw(){ return lsGet('pw_adminpw','260509'); }
 
 /* ====== 工具 ====== */
 function pad(n){ return (n<10?'0':'')+n; }
@@ -526,8 +526,13 @@ async function loadRecords(){
     $('loadInfo').textContent = '已讀取 '+records.length+' 筆打卡紀錄（'+hms(new Date())+'）';
     refreshNames(); render(); renderEmpPay(getCfg());
   }catch(err){
-    toast('讀取失敗：'+(err.message||'網路錯誤'), true);
-    $('loadInfo').textContent = '讀取失敗：'+(err.message||'網路錯誤');
+    var em = err.message || '網路錯誤';
+    if(em.indexOf('金鑰')>=0){
+      em = '金鑰錯誤：請在下方「薪資與系統設定」的「後端金鑰」填入與 Apps Script 相同的金鑰，按儲存設定';
+      $('setBox').open = true; $('sKey').focus();
+    }
+    toast('讀取失敗：'+em, true);
+    $('loadInfo').textContent = '讀取失敗：'+em;
   }finally{ setBusy(false); }
 }
 
